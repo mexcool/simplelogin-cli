@@ -123,10 +123,18 @@ func TestResolveAliasID_EmailInput_Found(t *testing.T) {
 		if r.URL.Path != "/api/v2/aliases" {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
-		// Verify query param is passed
-		q := r.URL.Query().Get("query")
-		if q != "test@sl.local" {
-			t.Errorf("expected query=test@sl.local, got %q", q)
+		if r.Method != "POST" {
+			t.Errorf("expected POST when query is set, got %s", r.Method)
+		}
+		if r.URL.Query().Get("query") != "" {
+			t.Errorf("expected query in JSON body, not URL: %q", r.URL.Query().Get("query"))
+		}
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("failed to decode request body: %v", err)
+		}
+		if payload["query"] != "test@sl.local" {
+			t.Errorf("expected body query=test@sl.local, got %q", payload["query"])
 		}
 		// Verify authentication header
 		if r.Header.Get("Authentication") != "test-api-key" {
@@ -261,6 +269,48 @@ func TestClient_ListAliases(t *testing.T) {
 	}
 	if len(aliases) != 2 {
 		t.Errorf("expected 2 aliases, got %d", len(aliases))
+	}
+}
+
+func TestClient_ListAliases_WithQuerySendsJSONBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Errorf("expected POST when query is set, got %s", r.Method)
+		}
+		if r.URL.Path != "/api/v2/aliases" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("page_id") != "1" {
+			t.Errorf("expected page_id=1, got %s", r.URL.Query().Get("page_id"))
+		}
+		if r.URL.Query().Get("query") != "" {
+			t.Errorf("query must not be sent in URL query string, got %q", r.URL.Query().Get("query"))
+		}
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("failed to decode JSON body: %v", err)
+		}
+		if payload["query"] != "search@example.com" {
+			t.Errorf("expected JSON body query %q, got %q", "search@example.com", payload["query"])
+		}
+
+		resp := AliasListResponse{
+			Aliases: []Alias{
+				{ID: 42, Email: "search@example.com", Enabled: true},
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv)
+	aliases, _, err := c.ListAliases(1, false, false, false, "search@example.com")
+	if err != nil {
+		t.Fatalf("ListAliases: %v", err)
+	}
+	if len(aliases) != 1 || aliases[0].ID != 42 {
+		t.Errorf("unexpected aliases: %+v", aliases)
 	}
 }
 

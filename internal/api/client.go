@@ -275,11 +275,14 @@ func (c *Client) ListAliases(pageID int, pinned, disabled, enabled bool, query s
 	if enabled {
 		path += "&enabled"
 	}
+	method := "GET"
+	var payload interface{}
 	if query != "" {
-		path += "&query=" + url.QueryEscape(query)
+		method = "POST"
+		payload = map[string]string{"query": query}
 	}
 
-	body, status, err := c.do("GET", path, nil)
+	body, status, err := c.do(method, path, payload)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list aliases: %w", err)
 	}
